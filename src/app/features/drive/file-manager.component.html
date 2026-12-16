@@ -194,7 +194,7 @@
             <button type="button" class="btn-ghost min-h-8 text-white hover:bg-white/10 hover:text-white" (click)="restore(selectedItems())">
               <app-icon name="rotate-ccw" class="size-4" /> Restore
             </button>
-          } @else {
+          } @else if (!readOnly()) {
             <button type="button" class="btn-ghost min-h-8 text-white hover:bg-white/10 hover:text-white" (click)="trash(selectedItems())">
               <app-icon name="trash" class="size-4" /> Move to trash
             </button>
@@ -276,7 +276,7 @@
                     <input type="checkbox" class="size-4 cursor-pointer rounded border-stone-300 accent-ink"
                       [checked]="selected().has(f.id)" (change)="toggleSelect(f.id)" [attr.aria-label]="'Select ' + f.name" />
                     <div class="flex flex-row items-center gap-0.5" data-item-menu>
-                      @if (mode() !== 'trash') {
+                      @if (mode() !== 'trash' && !readOnly()) {
                         <button type="button" class="icon-btn size-8" (click)="toggleStar(f, $event)"
                           [attr.aria-label]="starredIds().has(f.id) ? 'Unstar ' + f.name : 'Star ' + f.name"
                           [attr.aria-pressed]="starredIds().has(f.id)">
@@ -351,7 +351,7 @@
                   <td>{{ formatDate(f.updatedAt ?? f.createdAt) }}</td>
                   <td>
                     <div class="flex flex-row items-center justify-end gap-0.5" data-item-menu>
-                      @if (mode() !== 'trash') {
+                      @if (mode() !== 'trash' && !readOnly()) {
                         <button type="button" class="icon-btn size-8" (click)="toggleStar(f, $event)"
                           [attr.aria-label]="starredIds().has(f.id) ? 'Unstar' : 'Star'">
                           <app-icon name="star" class="size-4" [filled]="starredIds().has(f.id)" [class.text-amber-400]="starredIds().has(f.id)" />
@@ -400,6 +400,7 @@
           <app-icon name="folder" class="size-4" /> Open
         </button>
       }
+      @if (!readOnly()) {
       <button type="button" class="menu-item" role="menuitem" (click)="openNameDialog({ kind: 'rename', item })">
         <app-icon name="pencil" class="size-4" /> Rename
       </button>
@@ -413,6 +414,7 @@
       <button type="button" class="menu-item text-red-700 hover:bg-red-50 hover:text-red-800" role="menuitem" (click)="trash([item])">
         <app-icon name="trash" class="size-4" /> Move to trash
       </button>
+      }
     }
   </div>
 </ng-template>
@@ -599,7 +601,9 @@
         </div>
         <div class="flex flex-row flex-wrap gap-2">
           <button type="button" class="btn-dark" (click)="download(item)"><app-icon name="download" class="size-4" /> Download</button>
-          <button type="button" class="btn-secondary" (click)="openShare(item)"><app-icon name="share" class="size-4" /> Share</button>
+          @if (!readOnly()) {
+            <button type="button" class="btn-secondary" (click)="openShare(item)"><app-icon name="share" class="size-4" /> Share</button>
+          }
         </div>
 
         <div class="flex flex-col gap-2">
@@ -620,7 +624,7 @@
                   <span class="flex shrink-0 flex-row gap-1">
                     <button type="button" class="icon-btn size-8" [attr.aria-label]="'Download version ' + v.versionNumber"
                       (click)="download(item, v.id)"><app-icon name="download" class="size-4" /></button>
-                    @if (!v.current) {
+                    @if (!v.current && !readOnly()) {
                       <button type="button" class="icon-btn size-8" [attr.aria-label]="'Restore version ' + v.versionNumber"
                         title="Restore" (click)="restoreVersion(item, v)"><app-icon name="rotate-ccw" class="size-4" /></button>
                     }

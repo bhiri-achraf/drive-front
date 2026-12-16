@@ -27,6 +27,8 @@ export class AuthService {
   private readonly currentUser = signal<UserResponse | null>(null);
   readonly user = this.currentUser.asReadonly();
   readonly payload = computed(() => readPayload(this.token()));
+  // the public demo account: it can look and download, the backend refuses its changes
+  readonly readOnly = computed(() => this.payload()?.role === 'VIEWER');
 
   login(request: LoginRequest): Observable<TokenResponse> {
     return this.http

@@ -160,8 +160,9 @@ export class FileManagerComponent {
   });
 
   // can I add files here? my root, or a folder where I'm editor or owner
+  protected readonly readOnly = this.auth.readOnly;
   protected readonly canEdit = computed(() => {
-    if (this.mode() !== 'all') return false;
+    if (this.readOnly() || this.mode() !== 'all') return false;
     const access = this.detail()?.access;
     return !this.folderId() || access === 'EDITOR' || access === 'OWNER';
   });
@@ -488,6 +489,7 @@ export class FileManagerComponent {
   }
 
   protected onPageDragOver(event: DragEvent): void {
+    if (this.readOnly()) return;
     if (event.dataTransfer?.types.includes('Files')) {
       event.preventDefault();
       this.dragOver.set(true);
@@ -496,7 +498,7 @@ export class FileManagerComponent {
 
   protected onPageDrop(event: DragEvent): void {
     this.dragOver.set(false);
-    if (event.dataTransfer?.files.length) {
+    if (!this.readOnly() && event.dataTransfer?.files.length) {
       event.preventDefault();
       this.uploadFiles(Array.from(event.dataTransfer.files));
     }
@@ -510,7 +512,7 @@ export class FileManagerComponent {
 
   protected onFolderDrop(folder: Item, event: DragEvent): void {
     const id = Number(event.dataTransfer?.getData('application/x-drive-item'));
-    if (!id || id === folder.id) return;
+    if (this.readOnly() || !id || id === folder.id) return;
     event.preventDefault();
     event.stopPropagation();
     this.api.move(id, folder.id).subscribe({

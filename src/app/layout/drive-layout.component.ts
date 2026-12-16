@@ -32,6 +32,7 @@ const DESKTOP_QUERY = '(min-width: 64rem)'; // Tailwind `lg`
 })
 export class DriveLayoutComponent {
   private readonly auth = inject(AuthService);
+  protected readonly readOnly = this.auth.readOnly;
   private readonly api = inject(DriveApi);
   private readonly events = inject(DriveEvents);
   private readonly toast = inject(ToastService);

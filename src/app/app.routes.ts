@@ -15,12 +15,8 @@ export const routes: Routes = [
         title: 'Log in · Drive',
         loadComponent: () => import('./auth/login/login.component').then((m) => m.LoginComponent),
       },
-      {
-        path: 'register',
-        title: 'Create an account · Drive',
-        loadComponent: () =>
-          import('./auth/register/register.component').then((m) => m.RegisterComponent),
-      },
+      // sign-up is closed on the public demo
+      { path: 'register', redirectTo: 'login' },
     ],
   },
   {
