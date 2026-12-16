@@ -1,0 +1,655 @@
+<div class="flex flex-1 flex-col gap-5 xl:flex-row xl:items-start">
+  <!-- ───────── Left panel: the drive's own menu ───────── -->
+  <aside class="card flex shrink-0 flex-col gap-6 p-4 xl:sticky xl:top-22 xl:w-64">
+    <div class="flex flex-row items-center gap-3 px-1">
+      <span class="flex size-11 items-center justify-center rounded-xl bg-ink text-white">
+        <app-icon name="cloud" class="size-6" />
+      </span>
+      <div class="flex min-w-0 flex-col">
+        <span class="truncate text-base font-semibold text-stone-900">My Drive</span>
+        <span class="text-xs text-stone-500">Smart Storage System</span>
+      </div>
+    </div>
+
+    <div class="flex flex-col gap-2">
+      <button type="button" class="btn-dark w-full" [disabled]="!canEdit()" (click)="filePicker.click()"
+        [attr.title]="canEdit() ? null : 'Open My Drive or a folder you can edit to upload'">
+        <app-icon name="plus" class="size-4" /> Upload New File
+      </button>
+      <button type="button" class="btn-secondary w-full" [disabled]="!canEdit()" (click)="openNameDialog({ kind: 'new-folder' })">
+        <app-icon name="folder-plus" class="size-4" /> New folder
+      </button>
+      <input #filePicker type="file" multiple class="hidden" (change)="onFilesPicked(filePicker)" />
+    </div>
+
+    <nav class="flex flex-col gap-1" aria-label="Overview">
+      <p class="px-3 pb-1 text-[11px] font-semibold tracking-[0.14em] text-stone-500 uppercase">Overview</p>
+      <a routerLink="/drive" class="nav-link" [class.is-active]="mode() === 'all' && !folderId() && !category()">
+        <app-icon name="hard-drive" class="size-5" /> <span class="flex-1">All Files</span>
+        <span class="text-xs text-stone-500">{{ counts().all }}</span>
+      </a>
+      <a routerLink="/drive" [queryParams]="{ view: 'recent' }" class="nav-link" [class.is-active]="mode() === 'recent'">
+        <app-icon name="clock" class="size-5" /> Recents
+      </a>
+      <a routerLink="/drive" [queryParams]="{ view: 'starred' }" class="nav-link" [class.is-active]="mode() === 'starred'">
+        <app-icon name="star" class="size-5" /> <span class="flex-1">Starred</span>
+        <span class="text-xs text-stone-500">{{ counts().starred }}</span>
+      </a>
+      <a routerLink="/drive" [queryParams]="{ view: 'shared' }" class="nav-link" [class.is-active]="mode() === 'shared'">
+        <app-icon name="customers" class="size-5" /> <span class="flex-1">Shared with me</span>
+        <span class="text-xs text-stone-500">{{ counts().shared }}</span>
+      </a>
+      <a routerLink="/drive" [queryParams]="{ view: 'trash' }" class="nav-link" [class.is-active]="mode() === 'trash'">
+        <app-icon name="trash" class="size-5" /> <span class="flex-1">Trash</span>
+        <span class="text-xs text-stone-500">{{ counts().trash }}</span>
+      </a>
+    </nav>
+
+    <nav class="flex flex-col gap-1" aria-label="File categories">
+      <p class="px-3 pb-1 text-[11px] font-semibold tracking-[0.14em] text-stone-500 uppercase">File categories</p>
+      @for (c of categories; track c.key) {
+        <a routerLink="/drive" [queryParams]="{ type: c.key, folder: folder() ?? null }" class="nav-link"
+          [class.is-active]="category() === c.key">
+          <app-icon [name]="c.icon" class="size-5" /> {{ c.label }}
+        </a>
+      }
+    </nav>
+
+    @if (user(); as u) {
+      <div class="mt-auto flex flex-col gap-3 rounded-xl border border-stone-200 p-4">
+        <div class="flex flex-row items-center justify-between text-xs">
+          <span class="font-medium text-stone-900">Storage Used</span>
+          <span class="text-stone-500">{{ formatBytes(u.storageUsedBytes) }} / {{ formatBytes(u.storageQuotaBytes) }}</span>
+        </div>
+        <div class="h-1.5 overflow-hidden rounded-full bg-stone-100" role="progressbar"
+          [attr.aria-valuenow]="storagePercent()" aria-valuemin="0" aria-valuemax="100" aria-label="Storage used">
+          <div class="h-full rounded-full transition-[width] duration-500"
+            [class]="storagePercent() > 90 ? 'bg-red-600' : 'bg-ink'" [style.width.%]="storagePercent()"></div>
+        </div>
+        <p class="text-xs text-stone-500">{{ storagePercent() }}% of your plan capacity is currently in use.</p>
+      </div>
+    }
+  </aside>
+
+  <!-- ───────── Main: toolbar, breadcrumb, sections ───────── -->
+  <section class="@container relative flex min-w-0 flex-1 flex-col gap-6" (dragover)="onPageDragOver($event)"
+    (dragleave)="dragOver.set(false)" (drop)="onPageDrop($event)">
+    @if (dragOver() && canEdit()) {
+      <div class="pointer-events-none absolute inset-0 z-10 flex items-center justify-center rounded-2xl border-2 border-dashed border-brand-600 bg-brand-50/80">
+        <p class="flex flex-row items-center gap-2 text-sm font-medium text-brand-800">
+          <app-icon name="upload" class="size-5" /> Drop to upload here
+        </p>
+      </div>
+    }
+
+    <!-- toolbar -->
+    <div class="flex flex-row flex-wrap items-center gap-3 border-b border-stone-200 pb-5">
+      <label class="flex h-10 min-w-0 flex-1 flex-row items-center gap-2 rounded-lg border border-stone-200 bg-white px-3 text-stone-400 transition-colors focus-within:border-brand-600 focus-within:ring-4 focus-within:ring-brand-600/15 sm:max-w-md">
+        <app-icon name="search" class="size-4" />
+        <input type="search" placeholder="Filter this page · Enter searches inside files…" [ngModel]="filterText()"
+          (ngModelChange)="filterText.set($event)" (keydown.enter)="searchAll()"
+          class="min-w-0 flex-1 bg-transparent text-sm text-stone-900 outline-none placeholder:text-stone-400" />
+      </label>
+
+      <div class="ml-auto flex flex-row items-center gap-2">
+        <div class="flex flex-row rounded-lg border border-stone-200 bg-white p-0.5" role="group" aria-label="Layout">
+          <button type="button" class="icon-btn size-8" [class.bg-stone-100]="layout() === 'grid'" [attr.aria-pressed]="layout() === 'grid'"
+            aria-label="Grid view" (click)="layout.set('grid')"><app-icon name="grid" class="size-4" /></button>
+          <button type="button" class="icon-btn size-8" [class.bg-stone-100]="layout() === 'list'" [attr.aria-pressed]="layout() === 'list'"
+            aria-label="List view" (click)="layout.set('list')"><app-icon name="list" class="size-4" /></button>
+        </div>
+        <label class="relative flex flex-row items-center">
+          <app-icon name="arrows-up-down" class="pointer-events-none absolute left-3 size-4 text-stone-500" />
+          <select class="filter-select pl-9" aria-label="Sort" [ngModel]="sortBy()" (ngModelChange)="sortBy.set($event)">
+            <option value="date">Sort by Date</option>
+            <option value="name">Sort by Name</option>
+          </select>
+        </label>
+      </div>
+    </div>
+
+    <!-- breadcrumb -->
+    <nav class="flex flex-row flex-wrap items-center gap-1.5 text-sm" aria-label="Breadcrumb">
+      <a routerLink="/drive" class="text-stone-500 hover:text-stone-900">Drive</a>
+      @if (mode() === 'all' && detail(); as d) {
+        @for (p of d.path; track p.id) {
+          <app-icon name="chevron-right" class="size-4 text-stone-400" />
+          <a routerLink="/drive" [queryParams]="{ folder: p.id }" class="text-stone-500 hover:text-stone-900">{{ p.name }}</a>
+        }
+      }
+      <app-icon name="chevron-right" class="size-4 text-stone-400" />
+      <span class="font-medium text-stone-900" aria-current="page">{{ title() }}</span>
+      @if (detail()?.access; as access) {
+        @if (access !== 'OWNER') {
+          <span class="badge badge-brand ml-2">Shared · {{ access }}</span>
+        }
+      }
+      @if (mode() === 'trash' && items().length) {
+        <button type="button" class="btn-ghost ml-auto text-red-700 hover:bg-red-50" (click)="dialog.set({ kind: 'delete', item: null })">
+          <app-icon name="trash" class="size-4" /> Empty trash
+        </button>
+      }
+    </nav>
+
+    @if (error()) {
+      <p class="alert-error" role="alert"><app-icon name="alert" class="size-4" /> {{ error() }}</p>
+    }
+
+    <!-- overview cards: storage and the other views -->
+    @if (showOverview()) {
+      <div class="flex flex-col gap-3">
+        <h2 class="text-xs font-semibold tracking-[0.12em] text-stone-500 uppercase">Overview</h2>
+        <div class="grid grid-cols-1 gap-4 @md:grid-cols-2 @3xl:grid-cols-4">
+          <div class="card flex flex-col gap-4 p-4">
+            <span class="flex size-10 items-center justify-center rounded-lg bg-sky-50 text-sky-500"><app-icon name="cloud" class="size-5" /></span>
+            <div class="flex flex-col">
+              <span class="text-sm font-medium text-stone-900">My storage</span>
+              <span class="text-xs text-stone-500">{{ formatBytes(user()?.storageUsedBytes) }} of {{ formatBytes(user()?.storageQuotaBytes) }}</span>
+            </div>
+            <div class="flex flex-col gap-2">
+              <div class="h-1.5 overflow-hidden rounded-full bg-stone-100">
+                <div class="h-full rounded-full bg-ink" [style.width.%]="storagePercent()"></div>
+              </div>
+              <span class="self-end text-xs text-stone-500">{{ storagePercent() }}% used</span>
+            </div>
+          </div>
+          @for (card of [
+            { label: 'Shared with me', view: 'shared', count: counts().shared, icon: 'customers', tint: 'bg-violet-50 text-violet-500' },
+            { label: 'Starred', view: 'starred', count: counts().starred, icon: 'star', tint: 'bg-amber-50 text-amber-500' },
+            { label: 'Trash', view: 'trash', count: counts().trash, icon: 'trash', tint: 'bg-stone-100 text-stone-500' }
+          ]; track card.view) {
+            <a routerLink="/drive" [queryParams]="{ view: card.view }"
+              class="card flex flex-col gap-4 p-4 transition-shadow hover:shadow-md focus-visible:ring-2 focus-visible:ring-brand-600 focus-visible:outline-none">
+              <span class="flex size-10 items-center justify-center rounded-lg" [class]="card.tint">
+                <app-icon [name]="$any(card.icon)" class="size-5" />
+              </span>
+              <div class="flex flex-col">
+                <span class="text-sm font-medium text-stone-900">{{ card.label }}</span>
+                <span class="text-xs text-stone-500">{{ card.count }} item(s)</span>
+              </div>
+              <span class="flex flex-row items-center gap-1 self-end text-xs text-stone-500">Open <app-icon name="chevron-right" class="size-3.5" /></span>
+            </a>
+          }
+        </div>
+      </div>
+    }
+
+    @if (loading()) {
+      <div class="grid grid-cols-1 gap-4 @md:grid-cols-2 @3xl:grid-cols-4" aria-busy="true" aria-label="Loading">
+        @for (s of [1, 2, 3, 4]; track s) {
+          <div class="card flex h-56 flex-col gap-3 p-4">
+            <div class="h-28 animate-pulse rounded-lg bg-stone-100"></div>
+            <div class="h-3 w-2/3 animate-pulse rounded bg-stone-100"></div>
+            <div class="h-3 w-1/3 animate-pulse rounded bg-stone-100"></div>
+          </div>
+        }
+      </div>
+    } @else {
+      <!-- selection bar -->
+      @if (selected().size > 0) {
+        <div class="sticky top-18 z-10 flex flex-row flex-wrap items-center gap-2 rounded-xl bg-ink px-4 py-2.5 text-sm text-white shadow-lg motion-safe:animate-pop">
+          <span class="font-medium">{{ selected().size }} selected</span>
+          <span class="flex-1"></span>
+          @if (mode() === 'trash') {
+            <button type="button" class="btn-ghost min-h-8 text-white hover:bg-white/10 hover:text-white" (click)="restore(selectedItems())">
+              <app-icon name="rotate-ccw" class="size-4" /> Restore
+            </button>
+          } @else {
+            <button type="button" class="btn-ghost min-h-8 text-white hover:bg-white/10 hover:text-white" (click)="trash(selectedItems())">
+              <app-icon name="trash" class="size-4" /> Move to trash
+            </button>
+          }
+          <button type="button" class="icon-btn size-8 text-white hover:bg-white/10 hover:text-white" aria-label="Clear selection" (click)="clearSelection()">
+            <app-icon name="x" class="size-4" />
+          </button>
+        </div>
+      }
+
+      @if (folders().length === 0 && files().length === 0 && !error()) {
+        <div class="card flex flex-col items-center gap-3 px-6 py-16 text-center">
+          <span class="flex size-12 items-center justify-center rounded-full bg-stone-100 text-stone-500">
+            <app-icon [name]="mode() === 'trash' ? 'trash' : mode() === 'search' ? 'search' : 'folder'" class="size-6" />
+          </span>
+          <p class="text-sm font-medium text-stone-900">
+            @switch (mode()) {
+              @case ('trash') { The trash is empty }
+              @case ('search') { Nothing matches “{{ q() }}” }
+              @case ('starred') { No starred files yet }
+              @case ('shared') { Nothing shared with you yet }
+              @case ('recent') { Nothing opened yet }
+              @default { This folder is empty }
+            }
+          </p>
+          @if (canEdit()) {
+            <p class="text-sm text-stone-500">Drop files here, or use “Upload New File”.</p>
+          }
+        </div>
+      }
+
+      @if (layout() === 'grid') {
+        <!-- ───── folders ───── -->
+        @if (folders().length) {
+          <div class="flex flex-col gap-3">
+            <h2 class="text-xs font-semibold tracking-[0.12em] text-stone-500 uppercase">Folders</h2>
+            <div class="grid grid-cols-1 gap-4 @md:grid-cols-2 @3xl:grid-cols-4">
+              @for (f of folders(); track f.id) {
+                <div class="card group relative flex flex-row items-center gap-3 p-4 transition-shadow hover:shadow-md"
+                  [class.ring-2]="selected().has(f.id)" [class.ring-brand-600]="selected().has(f.id)"
+                  draggable="true" (dragstart)="onDragStart(f, $event)"
+                  (dragover)="onFolderDragOver($event)" (drop)="onFolderDrop(f, $event)">
+                  <span class="flex size-11 shrink-0 items-center justify-center rounded-lg" [class]="folderTint(f.id)">
+                    <app-icon name="folder" class="size-5" />
+                  </span>
+                  <button type="button" class="flex min-w-0 flex-1 cursor-pointer flex-col text-left after:absolute after:inset-0"
+                    (click)="open(f)" [disabled]="mode() === 'trash'">
+                    <span class="truncate text-sm font-medium text-stone-900">{{ f.name }}</span>
+                    <span class="truncate text-xs text-stone-500">Folder · {{ formatDate(f.updatedAt ?? f.createdAt) }}</span>
+                  </button>
+                  <div class="relative z-[1] flex flex-row items-center" data-item-menu>
+                    <button type="button" class="icon-btn size-8" [attr.aria-label]="'Actions for ' + f.name"
+                      (click)="toggleMenu(f.id, $event)"><app-icon name="more-vertical" class="size-4" /></button>
+                    @if (openMenuId() === f.id) {
+                      <ng-container *ngTemplateOutlet="itemMenu; context: { $implicit: f }" />
+                    }
+                  </div>
+                </div>
+              }
+            </div>
+          </div>
+        }
+
+        <!-- ───── files ───── -->
+        @if (files().length) {
+          <div class="flex flex-col gap-3">
+            <div class="flex flex-row items-center justify-between">
+              <h2 class="text-xs font-semibold tracking-[0.12em] text-stone-500 uppercase">
+                {{ mode() === 'all' && !category() ? 'Files' : 'Recent & filtered files' }}
+              </h2>
+              <span class="text-xs text-stone-500">{{ files().length }} item(s)</span>
+            </div>
+            <div class="grid grid-cols-1 gap-4 @md:grid-cols-2 @3xl:grid-cols-4">
+              @for (f of files(); track f.id) {
+                <article class="card group relative flex flex-col gap-3 p-4 transition-shadow hover:shadow-md"
+                  [class.ring-2]="selected().has(f.id)" [class.ring-brand-600]="selected().has(f.id)"
+                  draggable="true" (dragstart)="onDragStart(f, $event)">
+                  <div class="relative z-[1] flex flex-row items-center justify-between">
+                    <input type="checkbox" class="size-4 cursor-pointer rounded border-stone-300 accent-ink"
+                      [checked]="selected().has(f.id)" (change)="toggleSelect(f.id)" [attr.aria-label]="'Select ' + f.name" />
+                    <div class="flex flex-row items-center gap-0.5" data-item-menu>
+                      @if (mode() !== 'trash') {
+                        <button type="button" class="icon-btn size-8" (click)="toggleStar(f, $event)"
+                          [attr.aria-label]="starredIds().has(f.id) ? 'Unstar ' + f.name : 'Star ' + f.name"
+                          [attr.aria-pressed]="starredIds().has(f.id)">
+                          <app-icon name="star" class="size-4" [filled]="starredIds().has(f.id)"
+                            [class.text-amber-400]="starredIds().has(f.id)" />
+                        </button>
+                      }
+                      <div class="relative">
+                        <button type="button" class="icon-btn size-8" [attr.aria-label]="'Actions for ' + f.name"
+                          (click)="toggleMenu(f.id, $event)"><app-icon name="more-vertical" class="size-4" /></button>
+                        @if (openMenuId() === f.id) {
+                          <ng-container *ngTemplateOutlet="itemMenu; context: { $implicit: f }" />
+                        }
+                      </div>
+                    </div>
+                  </div>
+
+                  <button type="button" class="flex h-32 cursor-pointer items-center justify-center overflow-hidden rounded-lg bg-stone-100 after:absolute after:inset-0"
+                    (click)="open(f)" [attr.aria-label]="'Open ' + f.name">
+                    @if (thumbOf(f); as src) {
+                      <img [src]="src" [alt]="f.name" class="size-full object-cover" />
+                    } @else {
+                      <span class="flex size-12 items-center justify-center rounded-xl" [class]="kindStyle(f).tint">
+                        <app-icon [name]="kindStyle(f).icon" class="size-6" />
+                      </span>
+                    }
+                  </button>
+
+                  <div class="flex flex-col gap-1">
+                    <span class="truncate text-sm font-medium text-stone-900" [title]="f.name">{{ f.name }}</span>
+                    <span class="flex flex-row justify-between text-xs text-stone-500">
+                      <span>{{ formatBytes(f.sizeBytes) }}@if ((f.versionNumber ?? 1) > 1) { · v{{ f.versionNumber }} }</span>
+                      <span>{{ formatDate(f.updatedAt ?? f.createdAt) }}</span>
+                    </span>
+                  </div>
+                </article>
+              }
+            </div>
+          </div>
+        }
+      } @else if (folders().length || files().length) {
+        <!-- ───── list layout ───── -->
+        <div class="card overflow-x-auto">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th class="w-10"><span class="sr-only">Select</span></th>
+                <th>Name</th>
+                <th>Size</th>
+                <th>Modified</th>
+                <th class="w-24"><span class="sr-only">Actions</span></th>
+              </tr>
+            </thead>
+            <tbody>
+              @for (f of listRows(); track f.id) {
+                <tr draggable="true" (dragstart)="onDragStart(f, $event)"
+                  (dragover)="f.type === 'FOLDER' && onFolderDragOver($event)" (drop)="f.type === 'FOLDER' && onFolderDrop(f, $event)">
+                  <td>
+                    <input type="checkbox" class="size-4 cursor-pointer accent-ink" [checked]="selected().has(f.id)"
+                      (change)="toggleSelect(f.id)" [attr.aria-label]="'Select ' + f.name" />
+                  </td>
+                  <td>
+                    <button type="button" class="flex cursor-pointer flex-row items-center gap-3 text-left" (click)="open(f)">
+                      <span class="flex size-8 shrink-0 items-center justify-center rounded-lg"
+                        [class]="f.type === 'FOLDER' ? folderTint(f.id) : kindStyle(f).tint">
+                        <app-icon [name]="kindStyle(f).icon" class="size-4" />
+                      </span>
+                      <span class="font-medium text-stone-900">{{ f.name }}</span>
+                    </button>
+                  </td>
+                  <td>{{ f.type === 'FOLDER' ? '—' : formatBytes(f.sizeBytes) }}</td>
+                  <td>{{ formatDate(f.updatedAt ?? f.createdAt) }}</td>
+                  <td>
+                    <div class="flex flex-row items-center justify-end gap-0.5" data-item-menu>
+                      @if (mode() !== 'trash') {
+                        <button type="button" class="icon-btn size-8" (click)="toggleStar(f, $event)"
+                          [attr.aria-label]="starredIds().has(f.id) ? 'Unstar' : 'Star'">
+                          <app-icon name="star" class="size-4" [filled]="starredIds().has(f.id)" [class.text-amber-400]="starredIds().has(f.id)" />
+                        </button>
+                      }
+                      <div class="relative">
+                        <button type="button" class="icon-btn size-8" [attr.aria-label]="'Actions for ' + f.name"
+                          (click)="toggleMenu(f.id, $event)"><app-icon name="more-vertical" class="size-4" /></button>
+                        @if (openMenuId() === f.id) {
+                          <ng-container *ngTemplateOutlet="itemMenu; context: { $implicit: f }" />
+                        }
+                      </div>
+                    </div>
+                  </td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      }
+    }
+  </section>
+</div>
+
+<!-- ───────── the ⋮ menu of a folder or file ───────── -->
+<ng-template #itemMenu let-item>
+  <div class="dropdown z-30 flex w-52 flex-col gap-0.5 p-1.5" role="menu">
+    @if (mode() === 'trash') {
+      <button type="button" class="menu-item" role="menuitem" (click)="restore([item])">
+        <app-icon name="rotate-ccw" class="size-4" /> Restore
+      </button>
+      <button type="button" class="menu-item text-red-700 hover:bg-red-50 hover:text-red-800" role="menuitem"
+        (click)="dialog.set({ kind: 'delete', item })">
+        <app-icon name="trash" class="size-4" /> Delete forever
+      </button>
+    } @else {
+      @if (item.type === 'FILE') {
+        <button type="button" class="menu-item" role="menuitem" (click)="download(item); openMenuId.set(null)">
+          <app-icon name="download" class="size-4" /> Download
+        </button>
+        <button type="button" class="menu-item" role="menuitem" (click)="open(item); openMenuId.set(null)">
+          <app-icon name="layers" class="size-4" /> Details & versions
+        </button>
+      } @else {
+        <button type="button" class="menu-item" role="menuitem" (click)="open(item)">
+          <app-icon name="folder" class="size-4" /> Open
+        </button>
+      }
+      <button type="button" class="menu-item" role="menuitem" (click)="openNameDialog({ kind: 'rename', item })">
+        <app-icon name="pencil" class="size-4" /> Rename
+      </button>
+      <button type="button" class="menu-item" role="menuitem" (click)="openShare(item)">
+        <app-icon name="share" class="size-4" /> Share
+      </button>
+      <button type="button" class="menu-item" role="menuitem" (click)="toggleStar(item); openMenuId.set(null)">
+        <app-icon name="star" class="size-4" /> {{ starredIds().has(item.id) ? 'Remove star' : 'Add star' }}
+      </button>
+      <div class="my-1 h-px bg-stone-100" role="separator"></div>
+      <button type="button" class="menu-item text-red-700 hover:bg-red-50 hover:text-red-800" role="menuitem" (click)="trash([item])">
+        <app-icon name="trash" class="size-4" /> Move to trash
+      </button>
+    }
+  </div>
+</ng-template>
+
+<!-- ───────── uploads in progress ───────── -->
+@if (uploads().length) {
+  <div class="card fixed right-5 bottom-5 z-30 flex w-80 flex-col gap-3 p-4 shadow-xl motion-safe:animate-pop" aria-live="polite">
+    <p class="text-sm font-semibold text-stone-900">Uploads</p>
+    @for (u of uploads(); track u.id) {
+      <div class="flex flex-col gap-1.5">
+        <div class="flex flex-row items-center gap-2 text-xs">
+          <span class="min-w-0 flex-1 truncate text-stone-800">{{ u.name }}</span>
+          @if (u.status === 'error') {
+            <button type="button" class="cursor-pointer text-stone-400 hover:text-stone-900" aria-label="Dismiss" (click)="dismissUpload(u.id)">
+              <app-icon name="x" class="size-3.5" />
+            </button>
+          } @else {
+            <span class="text-stone-500">{{ u.status === 'done' ? 'Done' : u.progress + '%' }}</span>
+          }
+        </div>
+        @if (u.status === 'error') {
+          <p class="text-xs font-medium text-red-700">{{ u.error }}</p>
+        } @else {
+          <div class="h-1 overflow-hidden rounded-full bg-stone-100">
+            <div class="h-full rounded-full transition-[width]" [class]="u.status === 'done' ? 'bg-emerald-500' : 'bg-ink'"
+              [style.width.%]="u.progress"></div>
+          </div>
+        }
+      </div>
+    }
+  </div>
+}
+
+<!-- ───────── dialogs ───────── -->
+@switch (dialog()?.kind) {
+  @case ('new-folder') {
+    <app-modal title="New folder" (closed)="dialog.set(null)">
+      <form class="flex flex-col gap-4" (ngSubmit)="saveName()">
+        <input class="field-input" name="name" placeholder="Folder name" maxlength="255" autofocus
+          [ngModel]="nameValue()" (ngModelChange)="nameValue.set($event)" />
+        <div class="flex flex-row justify-end gap-2">
+          <button type="button" class="btn-ghost" (click)="dialog.set(null)">Cancel</button>
+          <button type="submit" class="btn-dark" [disabled]="!nameValue().trim()">Create</button>
+        </div>
+      </form>
+    </app-modal>
+  }
+  @case ('rename') {
+    <app-modal title="Rename" (closed)="dialog.set(null)">
+      <form class="flex flex-col gap-4" (ngSubmit)="saveName()">
+        <input class="field-input" name="name" maxlength="255" autofocus
+          [ngModel]="nameValue()" (ngModelChange)="nameValue.set($event)" />
+        <div class="flex flex-row justify-end gap-2">
+          <button type="button" class="btn-ghost" (click)="dialog.set(null)">Cancel</button>
+          <button type="submit" class="btn-dark" [disabled]="!nameValue().trim()">Save</button>
+        </div>
+      </form>
+    </app-modal>
+  }
+  @case ('delete') {
+    @if (dialog(); as d) {
+      <app-modal [title]="$any(d).item ? 'Delete forever?' : 'Empty the trash?'" (closed)="dialog.set(null)">
+        <p class="text-sm text-stone-600">
+          @if ($any(d).item; as item) {
+            <span class="font-medium text-stone-900">{{ item.name }}</span>
+            and everything inside it will be deleted. This can't be undone.
+          } @else {
+            Everything in the trash will be deleted. This can't be undone.
+          }
+        </p>
+        <div class="flex flex-row justify-end gap-2">
+          <button type="button" class="btn-ghost" (click)="dialog.set(null)">Cancel</button>
+          <button type="button" class="btn-danger" (click)="confirmDelete()">Delete forever</button>
+        </div>
+      </app-modal>
+    }
+  }
+  @case ('share') {
+    @if (dialog(); as d) {
+      @let item = $any(d).item;
+      <app-modal [title]="'Share “' + item.name + '”'" [wide]="true" (closed)="dialog.set(null)">
+        @if (isOwner(item)) {
+          <form class="flex flex-row gap-2" (ngSubmit)="invite(item)">
+            <input class="field-input" type="email" name="email" placeholder="Email address" autocomplete="off"
+              [ngModel]="inviteEmail()" (ngModelChange)="inviteEmail.set($event)" />
+            <select class="filter-select" name="role" aria-label="Role" [ngModel]="inviteRole()" (ngModelChange)="inviteRole.set($event)">
+              @for (r of roles; track r) {
+                <option [value]="r">{{ r }}</option>
+              }
+            </select>
+            <button type="submit" class="btn-dark" [disabled]="!inviteEmail().trim()">Invite</button>
+          </form>
+        } @else {
+          <p class="alert-info">Only the owner can invite people or create links.</p>
+        }
+
+        <div class="flex flex-col gap-2">
+          <p class="text-xs font-semibold tracking-[0.12em] text-stone-500 uppercase">People with access</p>
+          @if (accessList(); as list) {
+            <ul class="option-list">
+              <li class="option-row cursor-default">
+                <span class="flex flex-col">
+                  <span class="text-sm font-medium text-stone-900">{{ list.owner.fullName }}</span>
+                  <span class="text-xs text-stone-500">{{ list.owner.email }}</span>
+                </span>
+                <span class="badge badge-stone">Owner</span>
+              </li>
+              @for (p of list.people; track p.user.id) {
+                <li class="option-row cursor-default">
+                  <span class="flex min-w-0 flex-col">
+                    <span class="truncate text-sm font-medium text-stone-900">{{ p.user.fullName }}</span>
+                    <span class="truncate text-xs text-stone-500">{{ p.user.email }}</span>
+                  </span>
+                  @if (isOwner(item)) {
+                    <span class="flex flex-row items-center gap-1">
+                      <select class="filter-select py-1.5" [attr.aria-label]="'Role of ' + p.user.fullName"
+                        [ngModel]="p.role" (ngModelChange)="changeRole(item, p.user.id, $event)">
+                        @for (r of roles; track r) {
+                          <option [value]="r">{{ r }}</option>
+                        }
+                      </select>
+                      <button type="button" class="icon-btn size-8" [attr.aria-label]="'Remove ' + p.user.fullName"
+                        (click)="removeAccess(item, p.user.id)"><app-icon name="x" class="size-4" /></button>
+                    </span>
+                  } @else {
+                    <span class="badge badge-brand">{{ p.role }}</span>
+                  }
+                </li>
+              }
+              @for (inv of pending(); track inv.id) {
+                <li class="option-row cursor-default">
+                  <span class="flex min-w-0 flex-col">
+                    <span class="truncate text-sm text-stone-700">{{ inv.email }}</span>
+                    <span class="text-xs text-stone-500">Invited as {{ inv.role }} · waiting</span>
+                  </span>
+                  <button type="button" class="btn-ghost min-h-8 text-xs" (click)="revokeInvitation(item, inv.id)">Cancel</button>
+                </li>
+              }
+            </ul>
+            <p class="text-xs text-stone-500">Access given on a folder also counts for everything inside it.</p>
+          } @else {
+            <div class="h-16 animate-pulse rounded-lg bg-stone-100"></div>
+          }
+        </div>
+
+        @if (isOwner(item)) {
+          <div class="flex flex-col gap-2 border-t border-stone-100 pt-4">
+            <p class="text-xs font-semibold tracking-[0.12em] text-stone-500 uppercase">Public link (view only)</p>
+            <div class="flex flex-row gap-2">
+              <input class="field-input" type="password" name="linkPassword" placeholder="Password (optional)"
+                autocomplete="new-password" [ngModel]="linkPassword()" (ngModelChange)="linkPassword.set($event)" />
+              <button type="button" class="btn-secondary shrink-0" (click)="createLink(item)">
+                <app-icon name="link" class="size-4" /> Create link
+              </button>
+            </div>
+            @if (createdLink(); as url) {
+              <p class="alert-success break-all">{{ url }}</p>
+              @if (linkPassword()) {
+                <p class="field-hint">Send the password in the header X-Link-Password.</p>
+              }
+            }
+          </div>
+        }
+      </app-modal>
+    }
+  }
+  @case ('details') {
+    @if (dialog(); as d) {
+      @let item = $any(d).item;
+      <app-modal [title]="item.name" [wide]="true" (closed)="dialog.set(null)">
+        <div class="flex flex-row items-center gap-4">
+          <span class="flex size-14 shrink-0 items-center justify-center overflow-hidden rounded-xl" [class]="kindStyle(item).tint">
+            @if (thumbOf(item); as src) {
+              <img [src]="src" [alt]="item.name" class="size-full object-cover" />
+            } @else {
+              <app-icon [name]="kindStyle(item).icon" class="size-7" />
+            }
+          </span>
+          <dl class="grid flex-1 grid-cols-2 gap-x-4 gap-y-1 text-sm">
+            <dt class="text-stone-500">Size</dt><dd class="text-stone-900">{{ formatBytes(item.sizeBytes) }}</dd>
+            <dt class="text-stone-500">Type</dt><dd class="truncate text-stone-900">{{ item.mimeType }}</dd>
+            <dt class="text-stone-500">Modified</dt><dd class="text-stone-900">{{ formatDate(item.updatedAt ?? item.createdAt) }}</dd>
+          </dl>
+        </div>
+        <div class="flex flex-row flex-wrap gap-2">
+          <button type="button" class="btn-dark" (click)="download(item)"><app-icon name="download" class="size-4" /> Download</button>
+          <button type="button" class="btn-secondary" (click)="openShare(item)"><app-icon name="share" class="size-4" /> Share</button>
+        </div>
+
+        <div class="flex flex-col gap-2">
+          <p class="text-xs font-semibold tracking-[0.12em] text-stone-500 uppercase">Versions</p>
+          @if (versions(); as list) {
+            <ul class="option-list">
+              @for (v of list; track v.id) {
+                <li class="option-row cursor-default">
+                  <span class="flex min-w-0 flex-col">
+                    <span class="text-sm font-medium text-stone-900">
+                      Version {{ v.versionNumber }}
+                      @if (v.current) { <span class="badge badge-green ml-1">Current</span> }
+                    </span>
+                    <span class="truncate text-xs text-stone-500">
+                      {{ v.createdBy.fullName }} · {{ formatDate(v.createdAt) }} · {{ formatBytes(v.sizeBytes) }}@if (v.changeNote) { · {{ v.changeNote }} }
+                    </span>
+                  </span>
+                  <span class="flex shrink-0 flex-row gap-1">
+                    <button type="button" class="icon-btn size-8" [attr.aria-label]="'Download version ' + v.versionNumber"
+                      (click)="download(item, v.id)"><app-icon name="download" class="size-4" /></button>
+                    @if (!v.current) {
+                      <button type="button" class="icon-btn size-8" [attr.aria-label]="'Restore version ' + v.versionNumber"
+                        title="Restore" (click)="restoreVersion(item, v)"><app-icon name="rotate-ccw" class="size-4" /></button>
+                    }
+                  </span>
+                </li>
+              }
+            </ul>
+          } @else {
+            <div class="h-16 animate-pulse rounded-lg bg-stone-100"></div>
+          }
+        </div>
+
+        @if (extraction(); as text) {
+          <div class="flex flex-col gap-2">
+            <p class="text-xs font-semibold tracking-[0.12em] text-stone-500 uppercase">Text found in the file</p>
+            @switch (text.status) {
+              @case ('SUCCEEDED') {
+                @if (extractedText()) {
+                  <pre class="max-h-48 overflow-y-auto rounded-lg bg-stone-50 p-3 font-sans text-xs whitespace-pre-wrap text-stone-700">{{ extractedText() }}</pre>
+                } @else {
+                  <p class="text-sm text-stone-500">No text found (a scanned PDF needs OCR).</p>
+                }
+              }
+              @case ('FAILED') { <p class="alert-error">{{ text.errorMessage }}</p> }
+              @default { <p class="text-sm text-stone-500">Reading the file… ({{ text.status }})</p> }
+            }
+          </div>
+        }
+      </app-modal>
+    }
+  }
+}
